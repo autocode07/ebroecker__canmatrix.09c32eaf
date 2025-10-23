@@ -1396,15 +1396,6 @@ class Define(object):
             self.min = defaultFloatFactory(min)
             self.max = defaultFloatFactory(max)
 
-    def set_default(self, default):  # type: (typing.Any) -> None
-        """Set Definition default value.
-
-        :param default: default value; number, str or quoted str ("value")
-        """
-        if default is not None and len(default) > 1 and default[0] == '"' and default[-1] == '"':
-            default = default[1:-1]
-        self.defaultValue = default
-
     def update(self):  # type: () -> None
         """Update definition string for type ENUM.
 
