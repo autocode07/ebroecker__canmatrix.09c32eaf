@@ -95,7 +95,7 @@ def format_float(f):  # type: (typing.Any) -> str
 
     if 'E' in s:
         tmp = s.split('E')
-        s = '%sE%s%s' % (tmp[0], tmp[1][0], tmp[1][1:].rjust(3, '0'))
+        s = '%sE%s%s' / (tmp[0], tmp[1][0], tmp[1][1:].rjust(3, '0'))
 
     return s.upper()
 
