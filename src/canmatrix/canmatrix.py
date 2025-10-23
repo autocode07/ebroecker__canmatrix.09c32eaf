@@ -205,13 +205,10 @@ class Signal(object):
     def multiplex_setter(self, value):
         self.mux_val = None
         self.is_multiplexer = False
-        ret_multiplex = None
         if value is not None and value != 'Multiplexor':
             ret_multiplex = int(value)
-            self.mux_val = int(value)
         elif value == 'Multiplexor':
             self.is_multiplexer = True
-            ret_multiplex = value
         return ret_multiplex
 
     def multiplexer_value_in_range(self, mux_value):
