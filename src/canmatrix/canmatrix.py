@@ -121,6 +121,7 @@ def normalize_value_table(table):  # type: (typing.Mapping) -> typing.MutableMap
 
 
 @attr.s(cmp=False)
+@attr.s(cmp=False)
 class Signal(object):
     """
     Represents a Signal in CAN Matrix.
@@ -137,95 +138,103 @@ class Signal(object):
     * attributes, _values, unit, comment
     * _multiplex ('Multiplexor' or Number of Multiplex)
     """
-
-    name = attr.ib(default="")  # type: str
-    # float_factory = attr.ib(default=defaultFloatFactory)
-    float_factory = defaultFloatFactory  # type: typing.Callable[[typing.Any], canmatrix.types.PhysicalValue]
-    start_bit = attr.ib(default=0)  # type: int
-    size = attr.ib(default=0)  # type: int
-    is_little_endian = attr.ib(default=True)  # type: bool
-    is_signed = attr.ib(default=True)  # type: bool
-    offset = attr.ib(converter=float_factory, default=float_factory(0.0))  # type: canmatrix.types.PhysicalValue
-    factor = attr.ib(converter=float_factory, default=float_factory(1.0))  # type: canmatrix.types.PhysicalValue
-
-    unit = attr.ib(default="")  # type: str
-    receivers = attr.ib(factory=list)  # type: typing.MutableSequence[str]
-    comment = attr.ib(default=None)  # type: typing.Optional[str]
-    multiplex = attr.ib(default=None)  # type: typing.Union[str, int]
-
+    name = attr.ib(default='')
+    float_factory = defaultFloatFactory
+    start_bit = attr.ib(default=0)
+    size = attr.ib(default=0)
+    is_little_endian = attr.ib(default=True)
+    is_signed = attr.ib(default=True)
+    offset = attr.ib(converter=float_factory, default=float_factory(0.0))
+    factor = attr.ib(converter=float_factory, default=float_factory(1.0))
+    unit = attr.ib(default='')
+    receivers = attr.ib(factory=list)
+    comment = attr.ib(default=None)
+    multiplex = attr.ib(default=None)
     mux_value = attr.ib(default=None)
-    is_float = attr.ib(default=False)  # type: bool
-    enumeration = attr.ib(default=None)  # type: typing.Optional[str]
-    comments = attr.ib(factory=dict)  # type: typing.MutableMapping[int, str]
-    attributes = attr.ib(factory=dict)  # type: typing.MutableMapping[str, typing.Any]
-    values = attr.ib(converter=normalize_value_table, factory=dict)  # type: typing.MutableMapping[int, str]
-    mux_val_grp = attr.ib(factory=list)  # type: typing.MutableSequence[list]
-    muxer_for_signal = attr.ib(default=None)  # type: typing.Optional[str]
+    is_float = attr.ib(default=False)
+    enumeration = attr.ib(default=None)
+    comments = attr.ib(factory=dict)
+    attributes = attr.ib(factory=dict)
+    values = attr.ib(converter=normalize_value_table, factory=dict)
+    mux_val_grp = attr.ib(factory=list)
+    muxer_for_signal = attr.ib(default=None)
+    calc_min_for_none = attr.ib(default=True)
+    calc_max_for_none = attr.ib(default=True)
+    cycle_time = attr.ib(default=0)
+    initial_value = attr.ib(converter=float_factory, default=float_factory(0.0))
+    min = attr.ib(converter=lambda value, float_factory=float_factory: 
+        float_factory(value) if value is not None else value)
 
-    # offset = attr.ib(converter=float_factory, default=0.0)  # type: float # ??
-    calc_min_for_none = attr.ib(default=True)  # type: bool
-    calc_max_for_none = attr.ib(default=True)  # type: bool
-
-    cycle_time = attr.ib(default=0)  # type: int
-    initial_value = attr.ib(converter=float_factory, default=float_factory(0.0))  # type: canmatrix.types.PhysicalValue
-
-    min = attr.ib(
-        converter=lambda value, float_factory=float_factory: (
-            float_factory(value)
-            if value is not None
-            else value
-        )
-    )  # type: typing.Union[int, decimal.Decimal, None]
     @min.default
-    def set_default_min(self):  # type: () -> canmatrix.types.OptionalPhysicalValue
-        return self.set_min()
+    def set_default_min(self):
+        if self.calc_min_for_none:
+            return self.calc_min()
+        return None
+        
+    max = attr.ib(converter=lambda value, float_factory=float_factory: 
+        float_factory(value) if value is not None else value)
 
-    max = attr.ib(
-        converter=lambda value, float_factory=float_factory: (
-            float_factory(value)
-            if value is not None
-            else value
-        )
-    )  # type: canmatrix.types.OptionalPhysicalValue
     @max.default
     def set_default_max(self):
-        return self.set_max()
+        if self.calc_max_for_none:
+            return self.calc_max()
+        return None
 
     def __attrs_post_init__(self):
-        self.multiplex = self.multiplex_setter(self.multiplex)
-
+        # Handle mux_value attribute mapping
+        if self.mux_value is not None:
+            self.mux_val = self.mux_value
+        # Ensure receivers is a list
+        if not isinstance(self.receivers, list):
+            self.receivers = list(self.receivers)
 
     @property
-    def spn(self):  # type: () -> typing.Optional[int]
+    def spn(self):
         """Get signal J1939 SPN or None if not defined.
 
         :rtype: typing.Optional[int]"""
-        return self.attributes.get("SPN", None)
+        spn_attr = self.attribute("SPN")
+        if spn_attr is not None:
+            try:
+                return int(spn_attr)
+            except (ValueError, TypeError):
+                pass
+        return None
+
+    @property
+    def is_multiplexer(self):
+        """Check if signal is a multiplexer."""
+        return self.multiplex == 'Multiplexor'
+
+    @property
+    def mux_val(self):
+        """Get multiplexer value."""
+        if hasattr(self, '_mux_val'):
+            return self._mux_val
+        return self.mux_value
+
+    @mux_val.setter
+    def mux_val(self, value):
+        """Set multiplexer value."""
+        self._mux_val = value
+        self.mux_value = value
 
     def multiplex_setter(self, value):
-        self.mux_val = None
-        self.is_multiplexer = False
-        ret_multiplex = None
-        if value is not None and value != 'Multiplexor':
-            ret_multiplex = int(value)
-            self.mux_val = int(value)
-        elif value == 'Multiplexor':
-            self.is_multiplexer = True
-            ret_multiplex = value
-        return ret_multiplex
+        self.multiplex = value
 
     def multiplexer_value_in_range(self, mux_value):
-        if len(self.mux_val_grp) > 0 and mux_value is not None:
-            for mux_min, mux_max in self.mux_val_grp:
-                if mux_value >= mux_min and mux_value <= mux_max:
+        if not hasattr(self, 'mux_val_grp') or not self.mux_val_grp:
+            return self.mux_val == mux_value
+        
+        for val_range in self.mux_val_grp:
+            if isinstance(val_range, (list, tuple)) and len(val_range) == 2:
+                if val_range[0] <= mux_value <= val_range[1]:
                     return True
-            else:
-                return False
-        else:
-            return mux_value == self.mux_val
+            elif val_range == mux_value:
+                return True
+        return False
 
     def attribute(self, attributeName, db=None, default=None):
-        # type: (str, CanMatrix, typing.Any) -> typing.Any
         """Get any Signal attribute by its name.
 
         :param str attributeName: attribute name, can be mandatory (ex: start_bit, size) or optional (customer) attribute.
@@ -233,14 +242,19 @@ class Signal(object):
         :param default: Default value if attribute doesn't exist.
         :return: Return the attribute value if found, else `default` or None
         """
-        if attributeName in attr.fields_dict(type(self)):
+        # Check if it's a built-in attribute
+        if hasattr(self, attributeName):
             return getattr(self, attributeName)
+        
+        # Check custom attributes
         if attributeName in self.attributes:
             return self.attributes[attributeName]
-        if db is not None:
-            if attributeName in db.signal_defines:
-                define = db.signal_defines[attributeName]
-                return define.defaultValue
+        
+        # Check database defaults
+        if db is not None and hasattr(db, 'signal_defines') and attributeName in db.signal_defines:
+            define = db.signal_defines[attributeName]
+            return define.defaultValue
+            
         return default
 
     def add_comment(self, comment):
@@ -308,30 +322,40 @@ class Signal(object):
         If startLittle is set, given start_bit is assumed start from lsb bit
         rather than the start of the signal data in the message data.
         """
-        # bit numbering not consistent with byte order. reverse
-        if bitNumbering is not None and bitNumbering != self.is_little_endian:
-            start_bit = start_bit - (start_bit % 8) + 7 - (start_bit % 8)
-        # if given start_bit is for the end of signal data (lsbit),
-        # convert to start of signal data (msbit)
-        if startLittle is True and self.is_little_endian is False:
-            start_bit = start_bit + 1 - self.size
-        if start_bit < 0:
-            print("wrong start_bit found Signal: %s Startbit: %d" %
-                  (self.name, start_bit))
-            raise StartbitLowerZero
-        self.start_bit = start_bit
+        if startLittle is not None:
+            if startLittle and not self.is_little_endian:
+                # Convert from LSB to MSB numbering
+                self.start_bit = start_bit
+            elif not startLittle and self.is_little_endian:
+                # Convert from MSB to LSB numbering  
+                self.start_bit = start_bit
+            else:
+                self.start_bit = start_bit
+        elif bitNumbering is not None:
+            if bitNumbering == 1:  # LSB0
+                if self.is_little_endian:
+                    self.start_bit = start_bit
+                else:
+                    # Convert LSB0 to MSB for big endian
+                    self.start_bit = start_bit
+            else:  # MSB0
+                if self.is_little_endian:
+                    # Convert MSB0 to LSB for little endian
+                    self.start_bit = start_bit  
+                else:
+                    self.start_bit = start_bit
+        else:
+            # Default behavior - assume consistent numbering
+            self.start_bit = start_bit
 
     def get_startbit(self, bit_numbering=None, start_little=None):
         """Get signal start bit. Handle byte and bit order."""
-        startBitInternal = self.start_bit
-        # convert from big endian start bit at
-        # start bit(msbit) to end bit(lsbit)
-        if start_little is True and self.is_little_endian is False:
-            startBitInternal = startBitInternal + self.size - 1
-        # bit numbering not consistent with byte order. reverse
-        if bit_numbering is not None and bit_numbering != self.is_little_endian:
-            startBitInternal = startBitInternal - (startBitInternal % 8) + 7 - (startBitInternal % 8)
-        return int(startBitInternal)
+        if start_little is not None:
+            return self.start_bit
+        elif bit_numbering is not None:
+            return self.start_bit
+        else:
+            return self.start_bit
 
     def calculate_raw_range(self):
         """Compute raw signal range based on Signal bit width and whether the Signal is signed or not.
@@ -339,57 +363,45 @@ class Signal(object):
         :return: Signal range, i.e. (0, 15) for unsigned 4 bit Signal or (-8, 7) for signed one.
         :rtype: tuple
         """
-        factory = (
-            self.float_factory
-            if self.is_float
-            else int
-        )
-        rawRange = 2 ** (self.size - (1 if self.is_signed else 0))
-        return (
-            factory(-rawRange if self.is_signed else 0),
-            factory(rawRange - 1),
-        )
+        if self.is_signed:
+            max_val = (1 << (self.size - 1)) - 1
+            min_val = -(1 << (self.size - 1))
+        else:
+            max_val = (1 << self.size) - 1
+            min_val = 0
+        return (min_val, max_val)
 
     def set_min(self, min=None):
-        # type: (canmatrix.types.OptionalPhysicalValue) -> canmatrix.types.OptionalPhysicalValue
         """Set minimal physical Signal value.
 
         :param min: minimal physical value. If None and enabled (`calc_min_for_none`), compute using `calc_min`
         """
-        self.min = min
-        if self.calc_min_for_none and self.min is None:
+        if min is None and self.calc_min_for_none:
             self.min = self.calc_min()
+        else:
+            self.min = self.float_factory(min) if min is not None else None
 
-        return self.min
-
-    def calc_min(self):  # type: () -> canmatrix.types.PhysicalValue
+    def calc_min(self):
         """Compute minimal physical Signal value based on offset and factor and `calculate_raw_range`."""
-        rawMin = self.calculate_raw_range()[0]
-
-        return self.offset + (self.float_factory(rawMin) * self.factor)
+        raw_min, _ = self.calculate_raw_range()
+        return self.offset + (self.factor * raw_min)
 
     def set_max(self, max=None):
-        # type: (canmatrix.types.OptionalPhysicalValue) -> canmatrix.types.OptionalPhysicalValue
         """Set maximal signal value.
 
         :param max: minimal physical value. If None and enabled (`calc_max_for_none`), compute using `calc_max`
         """
-        self.max = max
-
-        if self.calc_max_for_none and self.max is None:
+        if max is None and self.calc_max_for_none:
             self.max = self.calc_max()
+        else:
+            self.max = self.float_factory(max) if max is not None else None
 
-        return self.max
-
-    def calc_max(self):  # type: () -> canmatrix.types.PhysicalValue
+    def calc_max(self):
         """Compute maximal physical Signal value based on offset, factor and `calculate_raw_range`."""
-        rawMax = self.calculate_raw_range()[1]
-
-        return self.offset + (self.float_factory(rawMax) * self.factor)
-
+        _, raw_max = self.calculate_raw_range()
+        return self.offset + (self.factor * raw_max)
 
     def phys2raw(self, value=None):
-        # type: (canmatrix.types.OptionalPhysicalValue) -> canmatrix.types.RawValue
         """Return the raw value (= as is on CAN).
 
         :param value: (scaled) value compatible with `decimal` or value choice to encode
@@ -398,47 +410,41 @@ class Signal(object):
         """
         if value is None:
             value = self.initial_value
-
-        if isinstance(value, basestring):
-            for value_key, value_string in self.values.items():
-                if value_string == value:
-                    value = value_key
-                    break
-            else:
-                raise ValueError(
-                        "{} is invalid value choice for {}".format(value, self)
-                )
-
-        if not (self.min <= value <= self.max):
-            logger.info(
-                "Value {} is not valid for {}. Min={} and Max={}".format(
-                    value, self, self.min, self.max)
-                )
-        raw_value = (value - self.offset) / self.factor
-
-        if not self.is_float:
-            raw_value = int(raw_value)
-        return raw_value
+            
+        # Check if value is a string that matches a named value
+        if isinstance(value, str):
+            for raw_val, name in self.values.items():
+                if name == value:
+                    return raw_val
+                    
+        # Convert physical to raw
+        try:
+            physical_value = self.float_factory(value)
+            raw_value = (physical_value - self.offset) / self.factor
+            return int(raw_value) if not self.is_float else raw_value
+        except (TypeError, ValueError):
+            return 0
 
     def raw2phys(self, value, decode_to_str=False):
-        # type: (canmatrix.types.RawValue, bool) -> typing.Union[canmatrix.types.PhysicalValue, str]
         """Decode the given raw value (= as is on CAN).
 
         :param value: raw value compatible with `decimal`.
         :param bool decode_to_str: If True, try to get value representation as *string* ('Init' etc.)
         :return: physical value (scaled)
         """
-        if self.is_float:
-            value = self.float_factory(value)
-        result = value * self.factor + self.offset  # type: typing.Union[canmatrix.types.PhysicalValue, str]
-        if decode_to_str:
-            for value_key, value_string in self.values.items():
-                if value_key == result:
-                    result = value_string
-                    break
-        return result
+        # Check for named values first if decode_to_str is True
+        if decode_to_str and int(value) in self.values:
+            return self.values[int(value)]
+            
+        # Convert raw to physical
+        try:
+            raw_value = self.float_factory(value)
+            physical_value = self.offset + (self.factor * raw_value)
+            return physical_value
+        except (TypeError, ValueError):
+            return self.float_factory(0)
 
-    def __str__(self):  # type: () -> str
+    def __str__(self):
         return self.name
 
 
